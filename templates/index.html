@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phone Bridge — Uzaktan Cihaz & Canlı Ses</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', Inter, system-ui, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #131c38 0%, #070b18 65%);
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .pb-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 22px;
+      background: rgba(10, 15, 32, 0.9);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .pb-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .pb-brand i { color: #00d4ff; font-size: 1.2rem; }
+    .pb-badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: rgba(0, 212, 255, 0.14);
+      border: 1px solid rgba(0, 212, 255, 0.35);
+      color: #7dd3fc;
+      font-family: Consolas, monospace;
+    }
+    .pb-layout {
+      display: grid;
+      grid-template-columns: 270px 1fr 295px;
+      gap: 14px;
+      padding: 12px 16px;
+      max-width: 1760px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1180px) {
+      .pb-layout { grid-template-columns: 1fr; }
+    }
+    .pb-card {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .pb-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 15px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+    .pb-card-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .btn:hover { background: rgba(0, 212, 255, 0.16); border-color: rgba(0, 212, 255, 0.45); }
+    .btn-primary { background: linear-gradient(135deg, #00d4ff 0%, #3b82f6 100%); color: #07101f; border: none; }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .btn-success { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+    .pb-input, .pb-select {
+      width: 100%;
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      background: rgba(7, 11, 24, 0.85);
+      color: #f8fafc;
+      font-size: 0.84rem;
+    }
+    .dev-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .dev-item:hover { border-color: rgba(0, 212, 255, 0.45); }
+    .dev-item.active {
+      background: rgba(0, 212, 255, 0.12);
+      border-color: #00d4ff;
+    }
+    .screen-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      min-height: 76vh;
+      background: #040711;
+      position: relative;
+      user-select: none;
+    }
+    #phoneScreenImg {
+      max-height: 82vh;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+      cursor: crosshair;
+      display: none;
+      touch-action: none;
+    }
+    .nav-bar {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      padding: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(10, 15, 32, 0.75);
+      flex-wrap: wrap;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    #toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(0, 212, 255, 0.45);
+      color: #f8fafc;
+      font-size: 0.82rem;
+      display: none;
+      z-index: 9999;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+    }
+  </style>
+</head>
+<body>
+  <header class="pb-header">
+    <div class="pb-brand">
+      <i class="fas fa-mobile-screen-button"></i>
+      <span>Phone Bridge — Uzaktan Cihaz & Canlı Ses</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span class="pb-badge"><i class="fas fa-desktop"></i> {{ host_name }} ({{ host_ip }}:5055)</span>
+      <button class="btn" onclick="loadDevices()"><i class="fas fa-sync-alt"></i> Cihazları Yenile</button>
+      <button class="btn" onclick="restartBridgeServer()" title="Phone Bridge Sunucusunu Yeniden Başlat" style="border-color:rgba(245,158,11,0.45); color:#fbbf24;">
+        <i class="fas fa-power-off"></i> Yeniden Başlat
+      </button>
+    </div>
+  </header>
+
+  <main class="pb-layout">
+    <!-- SOL: BAĞLI CİHAZLAR -->
+    <section class="pb-card">
+      <div class="pb-card-head">
+        <span><i class="fas fa-usb" style="color:#00d4ff; margin-right:6px;"></i>Bağlı Telefonlar</span>
+        <span id="devCount" class="pb-badge">0</span>
+      </div>
+      <div class="pb-card-body" id="deviceList">
+        <div style="color:#64748b; font-size:0.82rem; text-align:center; padding:24px 8px;">Taranıyor...</div>
+      </div>
+      <div style="padding:10px 14px; border-top:1px solid rgba(255,255,255,0.07); display:flex; gap:6px;">
+        <input type="text" id="wifiConnectInput" class="pb-input" placeholder="Wi-Fi IP bağla (ör. 192.168.1.45)" style="font-size:0.78rem; padding:6px 9px;" onkeydown="if(event.key==='Enter') connectWifiIp()" />
+        <button class="btn btn-primary" onclick="connectWifiIp()" title="Wi-Fi IP ile Bağlan" style="padding:6px 10px; white-space:nowrap;">
+          <i class="fas fa-wifi"></i>
+        </button>
+      </div>
+    </section>
+
+    <!-- ORTA: CANLI EKRAN & DOKUNMA -->
+    <section class="pb-card">
+      <div class="pb-card-head">
+        <span id="activeDeviceTitle"><i class="fas fa-display" style="color:#38bdf8; margin-right:6px;"></i>Bir telefon seçin</span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="qualityBadge" class="pb-badge" style="display:none; font-size:0.72rem; padding:3px 8px;"></span>
+          <select id="qualitySelect" class="pb-select" onchange="changeQuality(this.value)" title="Çözünürlük / Kalite Modu" style="width:auto; padding:4px 8px; font-size:0.74rem; display:none;">
+            <option value="auto">Oto (Sinyal)</option>
+            <option value="ultra">Ultra 1024p</option>
+            <option value="hd">HD 960p</option>
+            <option value="mid">800p</option>
+            <option value="eco">Hızlı 640p</option>
+          </select>
+          <button class="btn" onclick="setScreenZoom(72)" title="Orta Boyut" style="padding:4px 8px; font-size:0.74rem;">M</button>
+          <button class="btn" onclick="setScreenZoom(82)" title="Büyük Boyut" style="padding:4px 8px; font-size:0.74rem;">L</button>
+          <button class="btn" onclick="setScreenZoom(94)" title="Çok Büyük Boyut" style="padding:4px 8px; font-size:0.74rem;">XL</button>
+          <button class="btn" id="btnScreenshot" onclick="downloadScreenshot()" disabled><i class="fas fa-camera"></i> PNG İndir</button>
+        </div>
+      </div>
+      <div class="screen-stage" id="screenStage" tabindex="0" style="outline:none;">
+        <div id="screenPlaceholder" style="text-align:center; color:#64748b; font-size:0.86rem; line-height:1.6;">
+          <i class="fas fa-mobile-alt" style="font-size:2.4rem; opacity:0.35; display:block; margin-bottom:10px;"></i>
+          Soldan USB veya Wi-Fi ile bağlı bir Android telefon seçin.<br>
+          Ekrana <b>tıklayarak dokunabilir</b>, <b>tekerlekle kaydırabilir</b> ve <b>doğrudan klavyeden yazabilirsiniz</b>.
+        </div>
+        <img id="phoneScreenImg" alt="Canlı Telefon Ekranı" draggable="false" />
+      </div>
+      <div class="nav-bar">
+        <button class="btn" onclick="sendKey('KEYCODE_BACK')" title="Geri"><i class="fas fa-arrow-left"></i> Geri</button>
+        <button class="btn" onclick="sendKey('KEYCODE_HOME')" title="Ana Ekran"><i class="fas fa-circle"></i> Ana Ekran</button>
+        <button class="btn" onclick="sendKey('KEYCODE_APP_SWITCH')" title="Son Uygulamalar"><i class="fas fa-square"></i> Son</button>
+        <button class="btn" onclick="sendKey('KEYCODE_POWER')" title="Güç / Ekran"><i class="fas fa-power-off"></i> Güç</button>
+        <button class="btn" onclick="sendTelecom('rotate')" title="Ekranı Dikey / Yatay Döndür"><i class="fas fa-rotate"></i> Döndür</button>
+        <button class="btn" onclick="sendTelecom('rotate_auto')" title="İçeriğe Göre Otomatik Döndürmeyi Aç"><i class="fas fa-sync"></i> Oto</button>
+        <button class="btn" onclick="sendKey('KEYCODE_VOLUME_UP')" title="Ses +"><i class="fas fa-volume-up"></i></button>
+        <button class="btn" onclick="sendKey('KEYCODE_VOLUME_DOWN')" title="Ses -"><i class="fas fa-volume-down"></i></button>
+      </div>
+    </section>
+
+    <!-- SAĞ: TELEKOM KISAYOLLARI + CANLI SES -->
+    <section style="display:flex; flex-direction:column; gap:14px;">
+      <!-- Canlı Ses Dinleme (USB Medya + PC Çağrı Sesi) -->
+      <div class="pb-card">
+        <div class="pb-card-head">
+          <span><i class="fas fa-headphones" style="color:#10b981; margin-right:6px;"></i>Canlı Ses Dinle</span>
+        </div>
+        <div class="pb-card-body">
+          <div style="font-size:0.76rem; color:#cbd5e1; font-weight:600;">
+            <i class="fas fa-usb" style="color:#00d4ff; margin-right:4px;"></i>1. USB Telefon Sesi (Medya &amp; Root Çağrı Sesi)
+          </div>
+          <div style="font-size:0.72rem; color:#94a3b8; margin-top:-4px;">
+            Kablo gerekmez: <b>Medya</b> tüm Android 11+, <b>GSM Çağrı</b> rootlu cihazlarda çalışır.
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-primary" onclick="startUsbPhoneAudio('output')"><i class="fas fa-volume-high"></i> Medya Sesi</button>
+            <button class="btn btn-success" onclick="startUsbPhoneAudio('voice-call')" title="Rootlu (uid=0) test telefonlarında GSM / VoLTE arama sesini canlı dinle"><i class="fas fa-phone-volume"></i> GSM Çağrı (Root)</button>
+          </div>
+          <button class="btn btn-danger" style="width:100%;" onclick="stopLiveAudio()"><i class="fas fa-volume-xmark"></i> Sesi Kapat</button>
+          <audio id="liveAudioPlayer" controls style="width:100%; height:34px; display:none;"></audio>
+
+          <div style="border-top:1px solid rgba(255,255,255,0.08); margin:4px 0; padding-top:8px;">
+            <div style="font-size:0.75rem; color:#94a3b8; margin-bottom:6px;">
+              <i class="fas fa-microphone" style="color:#a855f7; margin-right:4px;"></i>2. Ofis PC Girişi (GSM Çağrı Sesi — 3.5mm / Bluetooth)
+            </div>
+            <select id="audioDeviceSelect" class="pb-select" style="margin-bottom:7px;"></select>
+            <button class="btn btn-success" style="width:100%;" onclick="startLiveAudio()"><i class="fas fa-headphones"></i> PC Girişini Dinle</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telekom Kısayolları -->
+      <div class="pb-card">
+        <div class="pb-card-head">
+          <span><i class="fas fa-phone-volume" style="color:#f59e0b; margin-right:6px;"></i>Telekom Kontrolleri</span>
+        </div>
+        <div class="pb-card-body">
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="callNumberInput" class="pb-input" placeholder="Aranacak numara (ör. 553...)" onkeydown="if(event.key==='Enter') sendTelecom('call')" />
+            <button class="btn btn-success" onclick="sendTelecom('call')" title="Ara"><i class="fas fa-phone"></i></button>
+            <button class="btn btn-danger" onclick="sendTelecom('end_call')" title="Kapat"><i class="fas fa-phone-slash"></i></button>
+          </div>
+          <div class="grid-2">
+            <button class="btn" onclick="sendTelecom('dial_4636')"><i class="fas fa-signal"></i> *#*#4636#*#*</button>
+            <button class="btn" onclick="sendTelecom('dial_06')"><i class="fas fa-barcode"></i> *#06# (IMEI)</button>
+            <button class="btn" onclick="sendTelecom('airplane_on')"><i class="fas fa-plane"></i> Uçak Aç</button>
+            <button class="btn" onclick="sendTelecom('airplane_off')"><i class="fas fa-plane-slash"></i> Uçak Kapat</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:4px;">
+            <input type="text" id="typeTextInput" class="pb-input" placeholder="Metin yapıştır / gönder (veya ekrana tıklayıp direkt yazın)" onkeydown="if(event.key==='Enter') sendText()" />
+            <button class="btn btn-primary" onclick="sendText()" title="Metni Gönder"><i class="fas fa-keyboard"></i></button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    let activeSerial = null;
+    let pointerDownPos = null;
+    let pointerDownTime = 0;
+    let switchTimer = null;
+    let lastWheelAt = 0;
+    let kbBuffer = '';
+    let kbTimer = null;
+
+    async function safeJson(resp) {
+      const txt = await resp.text();
+      try {
+        return JSON.parse(txt);
+      } catch (_) {
+        return { success: false, error: `Sunucu yanıtı okunamadı (HTTP ${resp.status})` };
+      }
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+
+    async function restartBridgeServer() {
+      toast('Phone Bridge yeniden başlatılıyor...');
+      try { await fetch('/api/restart', { method: 'POST' }); } catch (_) {}
+      setTimeout(() => location.reload(), 2200);
+    }
+
+    async function loadDevices() {
+      const box = document.getElementById('deviceList');
+      try {
+        const res = await (await fetch('/api/devices')).json();
+        const list = res.devices || [];
+        document.getElementById('devCount').textContent = list.length;
+        if (!list.length) {
+          box.innerHTML = `<div style="color:#94a3b8; font-size:0.8rem; text-align:center; padding:18px 8px; line-height:1.5;">
+            Bağlı Android telefon bulunamadı.<br>
+            <small style="color:#64748b;">USB Hata Ayıklama açık olmalı ve ekrandaki izni onaylamalısınız.</small>
+          </div>`;
+          return;
+        }
+        box.innerHTML = list.map(d => {
+          const isAuth = d.state === 'device';
+          const isWifi = d.connection_type === 'wifi';
+          const connBadge = isWifi
+            ? `<span style="font-size:0.68rem; padding:1px 6px; border-radius:99px; background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.35);"><i class="fas fa-wifi"></i> Wi-Fi</span>`
+            : `<span style="font-size:0.68rem; padding:1px 6px; border-radius:99px; background:rgba(56,189,248,0.14); color:#7dd3fc; border:1px solid rgba(56,189,248,0.3);"><i class="fas fa-usb"></i> USB</span>`;
+          const statusTxt = isAuth ? `<span style="color:#10b981;">● Hazır</span>` : `<span style="color:#f59e0b;">● ${d.state} (Telefonda izin verin)</span>`;
+          const titleStr = (d.manufacturer + ' ' + d.model).trim();
+          const wifiActionBtn = isAuth
+            ? (isWifi
+                ? `<button class="btn btn-danger" style="width:100%; margin-top:7px; padding:4px 8px; font-size:0.73rem;" onclick="event.stopPropagation(); disconnectWifi('${d.serial}')"><i class="fas fa-unlink"></i> Wi-Fi Bağlantısını Kes</button>`
+                : `<button class="btn" style="width:100%; margin-top:7px; padding:4px 8px; font-size:0.73rem; border-color:rgba(16,185,129,0.4); color:#6ee7b7;" onclick="event.stopPropagation(); switchToWifi('${d.serial}', this)"><i class="fas fa-wifi"></i> Wi-Fi'a Geçir (Kablosuz)</button>`)
+            : '';
+          return `
+            <div class="dev-item ${activeSerial === d.serial ? 'active' : ''}" data-serial="${d.serial}" onclick="${isAuth ? `selectDevice('${d.serial}', '${titleStr}')` : `toast('Önce telefon ekranında USB Hata Ayıklama iznini onaylayın.')`}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-weight:700; font-size:0.85rem; color:#f8fafc;">
+                <span><i class="fas fa-mobile-alt" style="color:#38bdf8; margin-right:5px;"></i>${titleStr}</span>
+                ${connBadge}
+              </div>
+              <div style="font-size:0.73rem; color:#94a3b8; margin-top:4px; display:flex; justify-content:space-between; align-items:center;">
+                <span>${statusTxt}</span>
+                <span style="font-family:Consolas,monospace;">Android ${d.android_version || '-'}${d.battery !== null ? ` • %${d.battery}` : ''}</span>
+              </div>
+              ${wifiActionBtn}
+            </div>
+          `;
+        }).join('');
+
+        // Tek hazır cihaz varsa otomatik seç
+        const ready = list.filter(d => d.state === 'device');
+        if (!activeSerial && ready.length === 1) {
+          const d = ready[0];
+          selectDevice(d.serial, (d.manufacturer + ' ' + d.model).trim());
+        }
+      } catch (e) {
+        box.innerHTML = `<div style="color:#f87171; font-size:0.8rem;">Hata: ${e.message}</div>`;
+      }
+    }
+
+    async function switchToWifi(serial, btn) {
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Wi-Fi açılıyor...'; }
+      try {
+        const res = await safeJson(await fetch(`/api/device/${encodeURIComponent(serial)}/enable-wifi`, { method: 'POST' }));
+        if (res.success) {
+          toast(res.message || 'Wi-Fi bağlantısı kuruldu!');
+          await loadDevices();
+          if (res.wifi_serial) {
+            selectDevice(res.wifi_serial, res.wifi_serial);
+          }
+        } else {
+          toast(res.error || 'Wi-Fi moduna geçilemedi.');
+          if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wifi"></i> Wi-Fi\'a Geçir (Kablosuz)'; }
+        }
+      } catch (e) {
+        toast('Hata: ' + e.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wifi"></i> Wi-Fi\'a Geçir (Kablosuz)'; }
+      }
+    }
+
+    async function connectWifiIp() {
+      const inp = document.getElementById('wifiConnectInput');
+      const addr = (inp.value || '').trim();
+      if (!addr) return toast('Önce telefonun Wi-Fi IP adresini yazın.');
+      const res = await safeJson(await fetch('/api/wifi/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: addr })
+      }));
+      toast(res.message || res.error || 'Tamamlandı.');
+      if (res.success) {
+        inp.value = '';
+        await loadDevices();
+      }
+    }
+
+    async function disconnectWifi(addr) {
+      const res = await safeJson(await fetch('/api/wifi/disconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: addr })
+      }));
+      toast(res.message || 'Bağlantı kesildi.');
+      if (activeSerial === addr) {
+        activeSerial = null;
+        const img = document.getElementById('phoneScreenImg');
+        img.src = '';
+        img.style.display = 'none';
+        document.getElementById('screenPlaceholder').style.display = 'block';
+      }
+      await loadDevices();
+    }
+
+    function setScreenZoom(vh) {
+      const img = document.getElementById('phoneScreenImg');
+      if (img) img.style.maxHeight = vh + 'vh';
+      localStorage.setItem('pb_screen_vh', String(vh));
+    }
+
+    function selectDevice(serial, title) {
+      if (activeSerial === serial) return;
+      activeSerial = serial;
+
+      // Sol listede sadece aktif sınıfını anında değiştir (loadDevices beklemeden 0ms geçiş)
+      document.querySelectorAll('.dev-item').forEach(el => {
+        el.classList.toggle('active', el.dataset.serial === serial);
+      });
+
+      // Eski cihazın USB ses akışı açıksa kapat
+      const audio = document.getElementById('liveAudioPlayer');
+      if (audio && audio.src && audio.src.includes('/usb-audio')) {
+        audio.pause();
+        audio.src = '';
+        audio.style.display = 'none';
+      }
+
+      document.getElementById('activeDeviceTitle').innerHTML = `<i class="fas fa-display" style="color:#38bdf8; margin-right:6px;"></i>${title} <small style="color:#64748b; font-weight:400;">(${serial})</small>`;
+      document.getElementById('btnScreenshot').disabled = false;
+      document.getElementById('screenPlaceholder').style.display = 'none';
+
+      // Önceki MJPEG bağlantısını temizce kes (Chrome 6-bağlantı limitine takılmaması için)
+      const img = document.getElementById('phoneScreenImg');
+      img.src = '';
+      img.style.display = 'block';
+      clearTimeout(switchTimer);
+      switchTimer = setTimeout(() => {
+        if (activeSerial === serial) {
+          img.src = `/api/device/${encodeURIComponent(serial)}/stream?t=${Date.now()}`;
+          refreshQualityBadge();
+        }
+      }, 45);
+    }
+
+    async function refreshQualityBadge() {
+      const badge = document.getElementById('qualityBadge');
+      const sel = document.getElementById('qualitySelect');
+      if (!activeSerial) {
+        if (badge) badge.style.display = 'none';
+        if (sel) sel.style.display = 'none';
+        return;
+      }
+      try {
+        const q = await safeJson(await fetch(`/api/device/${encodeURIComponent(activeSerial)}/quality`));
+        if (!q || !q.success) return;
+        sel.style.display = 'inline-block';
+        sel.value = q.mode || 'auto';
+        const rttTxt = (q.is_wifi && q.rtt_ms != null) ? ` • ${q.rtt_ms}ms` : '';
+        const icon = q.is_wifi ? 'fa-wifi' : 'fa-usb';
+        badge.innerHTML = `<i class="fas ${icon}" style="margin-right:4px;"></i>${q.label}${rttTxt}`;
+        badge.style.display = 'inline-flex';
+      } catch (_) {}
+    }
+
+    async function changeQuality(mode) {
+      if (!activeSerial) return;
+      const q = await safeJson(await fetch(`/api/device/${encodeURIComponent(activeSerial)}/quality`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      }));
+      if (q && q.success) {
+        toast(`Kalite güncellendi: ${mode === 'auto' ? 'Oto (' + q.label + ')' : q.label}`);
+        setTimeout(refreshQualityBadge, 600);
+      }
+    }
+
+    setInterval(refreshQualityBadge, 6000);
+
+    // Gerçek zamanlı parmak dokunma / kaydırma / gesture (scrcpy control + ADB fallback)
+    const imgEl = document.getElementById('phoneScreenImg');
+    let isDragging = false;
+    let scrcpyTouchOk = false;
+    let lastMoveSentAt = 0;
+
+    function getNormPos(e) {
+      const r = imgEl.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+      };
+    }
+
+    function sendTouch(phase, pos) {
+      if (!activeSerial) return Promise.resolve({ success: false });
+      return fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'touch', phase, x: pos.x, y: pos.y })
+      }).then(r => r.json()).catch(() => ({ success: false }));
+    }
+
+    imgEl.addEventListener('pointerdown', async (e) => {
+      if (!activeSerial || e.button !== 0) return;
+      e.preventDefault();
+      try { imgEl.setPointerCapture(e.pointerId); } catch (_) {}
+      // Sağ paneldeki input odaklanmışsa odağı kaldır ki hemen doğrudan klavye yazılabilsin
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        document.activeElement.blur();
+      }
+      const pos = getNormPos(e);
+      pointerDownPos = pos;
+      pointerDownTime = Date.now();
+      isDragging = true;
+      lastMoveSentAt = 0;
+      const res = await sendTouch('down', pos);
+      scrcpyTouchOk = Boolean(res && res.success);
+    });
+
+    imgEl.addEventListener('pointermove', (e) => {
+      if (!activeSerial || !isDragging || !scrcpyTouchOk) return;
+      const now = Date.now();
+      if (now - lastMoveSentAt < 25) return;
+      lastMoveSentAt = now;
+      sendTouch('move', getNormPos(e));
+    });
+
+    async function finishPointer(e) {
+      if (!activeSerial || !isDragging) return;
+      isDragging = false;
+      try { imgEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      const endPos = getNormPos(e);
+      const start = pointerDownPos || endPos;
+      pointerDownPos = null;
+
+      if (scrcpyTouchOk) {
+        scrcpyTouchOk = false;
+        await sendTouch('up', endPos);
+        return;
+      }
+
+      // Fallback: scrcpy control henüz hazır değilse klasik ADB tap / swipe
+      const dist = Math.hypot(endPos.x - start.x, endPos.y - start.y);
+      const dur = Math.max(120, Math.min(1000, Date.now() - pointerDownTime));
+      if (dist < 0.025) {
+        await fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'tap', x: endPos.x, y: endPos.y })
+        });
+      } else {
+        await fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'swipe', x1: start.x, y1: start.y, x2: endPos.x, y2: endPos.y, duration: dur })
+        });
+      }
+    }
+
+    imgEl.addEventListener('pointerup', finishPointer);
+    imgEl.addEventListener('pointercancel', finishPointer);
+
+    // Fare tekerleği (Scroll Wheel) -> Akıcı gerçek zamanlı Android kaydırma
+    imgEl.addEventListener('wheel', (e) => {
+      if (!activeSerial) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelAt < 110) return;
+      lastWheelAt = now;
+      const pos = getNormPos(e);
+      fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'scroll', x: pos.x, y: pos.y, dx: e.deltaX, dy: e.deltaY })
+      });
+    }, { passive: false });
+
+    // Doğrudan PC klavyesinden telefona yazma (ekran seçiliyken ve herhangi bir input odakta değilken)
+    function flushKbBuffer() {
+      if (!kbBuffer || !activeSerial) { kbBuffer = ''; return; }
+      const batch = kbBuffer;
+      kbBuffer = '';
+      clearTimeout(kbTimer);
+      fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'text', text: batch })
+      });
+    }
+
+    document.addEventListener('keydown', async (e) => {
+      if (!activeSerial) return;
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+
+      // Ctrl+V -> Panodaki metni doğrudan telefona yapıştır
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        try {
+          const clip = await navigator.clipboard.readText();
+          if (clip) {
+            fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'text', text: clip })
+            });
+            toast('Pano telefona yapıştırıldı.');
+          }
+        } catch (_) {
+          toast('Pano izni alınamadı — sağdaki kutuyu kullanabilirsiniz.');
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const specialMap = {
+        'Backspace': 'KEYCODE_DEL',
+        'Delete': 'KEYCODE_FORWARD_DEL',
+        'Enter': 'KEYCODE_ENTER',
+        'Escape': 'KEYCODE_BACK',
+        'Tab': 'KEYCODE_TAB',
+        'ArrowUp': 'KEYCODE_DPAD_UP',
+        'ArrowDown': 'KEYCODE_DPAD_DOWN',
+        'ArrowLeft': 'KEYCODE_DPAD_LEFT',
+        'ArrowRight': 'KEYCODE_DPAD_RIGHT',
+      };
+
+      if (specialMap[e.key]) {
+        e.preventDefault();
+        flushKbBuffer();
+        sendKey(specialMap[e.key]);
+        return;
+      }
+
+      if (e.key.length === 1) {
+        e.preventDefault();
+        kbBuffer += e.key;
+        clearTimeout(kbTimer);
+        kbTimer = setTimeout(flushKbBuffer, 65);
+      }
+    });
+
+    async function sendKey(keycode) {
+      if (!activeSerial) return toast('Önce bir telefon seçin.');
+      await fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'key', keycode })
+      });
+    }
+
+    async function sendText() {
+      if (!activeSerial) return toast('Önce bir telefon seçin.');
+      const inp = document.getElementById('typeTextInput');
+      const txt = inp.value;
+      if (!txt) return;
+      await fetch(`/api/device/${encodeURIComponent(activeSerial)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'text', text: txt })
+      });
+      inp.value = '';
+      toast('Metin gönderildi.');
+    }
+
+    async function sendTelecom(type) {
+      if (!activeSerial) return toast('Önce bir telefon seçin.');
+      const number = document.getElementById('callNumberInput').value.trim();
+      const res = await (await fetch(`/api/device/${encodeURIComponent(activeSerial)}/telecom`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, number })
+      })).json();
+      toast(res.message || res.error || 'İşlem gönderildi.');
+    }
+
+    function downloadScreenshot() {
+      if (!activeSerial) return;
+      window.open(`/api/device/${encodeURIComponent(activeSerial)}/screenshot`, '_blank');
+    }
+
+    async function loadAudioDevices() {
+      const sel = document.getElementById('audioDeviceSelect');
+      try {
+        const res = await (await fetch('/api/audio/devices')).json();
+        const list = res.devices || [];
+        if (!list.length) {
+          sel.innerHTML = '<option value="">Ses giriş cihazı bulunamadı</option>';
+          return;
+        }
+        sel.innerHTML = list.map(d => `<option value="${d.id}" ${d.is_default ? 'selected' : ''}>${d.name}</option>`).join('');
+      } catch (_) {
+        sel.innerHTML = '<option value="">Ses listesi alınamadı</option>';
+      }
+    }
+
+    function startUsbPhoneAudio(source = 'output') {
+      if (!activeSerial) return toast('Önce soldan bir Android telefon seçin.');
+      const audio = document.getElementById('liveAudioPlayer');
+      audio.style.display = 'block';
+      audio.src = `/api/device/${encodeURIComponent(activeSerial)}/usb-audio?source=${encodeURIComponent(source)}&t=${Date.now()}`;
+      const lbl = source.startsWith('voice-call') ? 'GSM Çağrı sesi (VOICE_CALL)' : 'USB medya sesi (YouTube / Uygulama)';
+      audio.play().then(() => toast(lbl + ' başlatıldı.')).catch(e => toast('Ses başlatılamadı: ' + e.message));
+    }
+
+    function startLiveAudio() {
+      const devId = document.getElementById('audioDeviceSelect').value;
+      const audio = document.getElementById('liveAudioPlayer');
+      audio.style.display = 'block';
+      audio.src = `/api/audio/stream?device=${encodeURIComponent(devId)}&t=${Date.now()}`;
+      audio.play().then(() => toast('Canlı ses akışı başlatıldı.')).catch(e => toast('Ses başlatılamadı: ' + e.message));
+    }
+
+    function stopLiveAudio() {
+      const audio = document.getElementById('liveAudioPlayer');
+      audio.pause();
+      audio.src = '';
+      audio.style.display = 'none';
+      toast('Ses akışı durduruldu.');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const savedVh = parseInt(localStorage.getItem('pb_screen_vh') || '82', 10);
+      if (savedVh >= 60 && savedVh <= 100) setScreenZoom(savedVh);
+      loadDevices();
+      loadAudioDevices();
+    });
+  </script>
+</body>
+</html>

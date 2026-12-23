@@ -1,0 +1,9 @@
+# Python & Sanal Ortam
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+
+# Kurulum.bat ile otomatik indirilen ikili araclar (ADB & scrcpy-server)
+tools/
