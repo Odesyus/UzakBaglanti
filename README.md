@@ -18,7 +18,7 @@ Tarayıcı üzerinden USB veya Wi-Fi ile bağlı Android telefonları düşük g
 ## Linux Sunucu Kurulumu (7/24 Test Odası)
 
 ```bash
-git clone <REPO_URL> /opt/PhoneBridge
+git clone https://github.com/Odesyus/UzakBaglanti.git /opt/PhoneBridge
 cd /opt/PhoneBridge
 chmod +x install_linux.sh start_linux.sh
 ./install_linux.sh
