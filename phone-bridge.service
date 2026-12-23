@@ -1,0 +1,17 @@
+[Unit]
+Description=Phone Bridge — Remote Android Control & Live Audio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/PhoneBridge
+ExecStart=/opt/PhoneBridge/venv/bin/python /opt/PhoneBridge/bridge_server.py
+Environment=PORT=5055
+Environment=PB_RELOAD=0
+Restart=always
+RestartSec=2
+User=root
+
+[Install]
+WantedBy=multi-user.target

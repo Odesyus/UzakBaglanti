@@ -13,7 +13,34 @@ Tarayıcı üzerinden USB veya Wi-Fi ile bağlı Android telefonları düşük g
   - **PC Ses Girişi:** 3.5mm / USB ses kartı / mikrofon veya Bluetooth girişinden tarayıcıya canlı WAV akışı.
 - **Telekom Test Kısayolları:** Arama yap/kapat, `*#*#4636#*#*`, `*#06#`, Uçak Modu aç/kapat, ekran döndürme ve PNG ekran görüntüsü.
 
-## Kurulum (Windows)
+---
+
+## Linux Sunucu Kurulumu (7/24 Test Odası)
+
+```bash
+git clone <REPO_URL> /opt/PhoneBridge
+cd /opt/PhoneBridge
+chmod +x install_linux.sh start_linux.sh
+./install_linux.sh
+```
+
+Hemen başlatmak için:
+```bash
+./start_linux.sh
+```
+
+### 7/24 Arka Plan Servisi (`systemd`)
+```bash
+sudo cp phone-bridge.service /etc/systemd/system/phone-bridge.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now phone-bridge
+sudo systemctl status phone-bridge
+```
+> **Not:** Sunucuda güvenlik duvarı açıksa `5055` portuna izin verin (`sudo ufw allow 5055/tcp`). Ekip arkadaşlarınız tarayıcıdan `http://<LINUX_SUNUCU_IP>:5055` adresiyle bağlanabilir.
+
+---
+
+## Windows Kurulumu
 1. **Python 3.10+** yüklü olmalıdır.
 2. `Kurulum.bat` dosyasına çift tıklayın *(sanal ortamı kurar, Python paketlerini yükler ve `ADB` + `scrcpy-server` dosyalarını otomatik indirir)*.
 3. `Baslat_PhoneBridge.bat` dosyasına çift tıklayın.

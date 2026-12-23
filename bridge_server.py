@@ -11,6 +11,7 @@ import io
 import os
 import random
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -21,7 +22,7 @@ from datetime import datetime
 from flask import Flask, Response, jsonify, render_template, request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOCAL_ADB = os.path.join(BASE_DIR, "tools", "platform-tools", "adb.exe")
+LOCAL_ADB = os.path.join(BASE_DIR, "tools", "platform-tools", "adb.exe" if os.name == "nt" else "adb")
 SCRCPY_SERVER_JAR = os.path.join(BASE_DIR, "tools", "scrcpy-server")
 SCRCPY_VERSION = "3.1"
 SCRCPY_AUDIO_JAR = os.path.join(BASE_DIR, "tools", "scrcpy-server-v5.2")
@@ -54,9 +55,18 @@ def _handle_api_exception(e):
     raise e
 
 
+def _popen_kwargs():
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    return {}
+
+
 def _adb_bin():
     if os.path.exists(LOCAL_ADB):
         return LOCAL_ADB
+    sys_adb = shutil.which("adb")
+    if sys_adb:
+        return sys_adb
     return "adb"
 
 
@@ -65,12 +75,11 @@ def _run_adb(args, serial=None, timeout=12, binary=False):
     if serial:
         cmd.extend(["-s", str(serial)])
     cmd.extend(args)
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     proc = subprocess.run(
         cmd,
         capture_output=True,
         timeout=timeout,
-        creationflags=creationflags,
+        **_popen_kwargs(),
     )
     if binary:
         return proc.returncode, proc.stdout, proc.stderr.decode("utf-8", errors="ignore")
@@ -144,13 +153,12 @@ class PersistentDeviceShell:
     def _ensure_started(self):
         if self.proc is not None and self.proc.poll() is None:
             return
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.proc = subprocess.Popen(
             [_adb_bin(), "-s", str(self.serial), "shell"],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
+            **_popen_kwargs(),
         )
 
     def send(self, shell_cmd: str):
@@ -457,7 +465,7 @@ class DeviceStreamHub:
                         ],
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        creationflags=creationflags,
+                        **_popen_kwargs(),
                     )
                     self._proc = proc
                     codec = av.CodecContext.create("h264", "r")
@@ -1094,7 +1102,6 @@ def api_device_usb_audio(serial):
         if use_v5 else
         "send_device_meta=false send_frame_meta=false send_codec_meta=false send_dummy_byte=false cleanup=false"
     )
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     srv = subprocess.Popen(
         [
             _adb_bin(), "-s", str(serial), "shell",
@@ -1104,7 +1111,7 @@ def api_device_usb_audio(serial):
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        creationflags=creationflags,
+        **_popen_kwargs(),
     )
 
     def _usb_audio_gen():
@@ -1178,6 +1185,11 @@ def api_device_usb_audio(serial):
 
 @app.route("/api/audio/stream", methods=["GET"])
 def api_audio_stream():
+    try:
+        import sounddevice as sd  # noqa: F401
+    except Exception as e:
+        return jsonify({"success": False, "error": f"PC ses girişi kullanılamıyor (PortAudio/sounddevice yok): {e}"}), 503
+
     dev_id = request.args.get("device", None, type=int)
     sample_rate = 16000
     channels = 1
@@ -1223,9 +1235,11 @@ def api_audio_stream():
 
 
 if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5055"))
+    use_reloader = os.environ.get("PB_RELOAD", "1" if os.name == "nt" else "0") == "1"
     print("=" * 60)
-    print(f"  PHONE BRIDGE (H.264 25FPS) -> http://{_get_local_ip()}:5055")
-    print(f"  Yerel Erisim               -> http://127.0.0.1:5055")
-    print(f"  ADB Yolu                   -> {_adb_bin()}")
+    print(f"  PHONE BRIDGE (H.264 + scrcpy) -> http://{_get_local_ip()}:{port}")
+    print(f"  Yerel Erisim                  -> http://127.0.0.1:{port}")
+    print(f"  ADB Yolu                      -> {_adb_bin()}")
     print("=" * 60)
-    app.run(host="0.0.0.0", port=5055, debug=False, use_reloader=True, threaded=True)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=use_reloader, threaded=True)
