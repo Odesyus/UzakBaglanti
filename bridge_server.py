@@ -410,8 +410,11 @@ class DeviceStreamHub:
 
     def _loop(self):
         import av
+        try:
+            av.logging.set_level(av.logging.CRITICAL)
+        except Exception:
+            pass
 
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         is_wifi = ":" in str(self.serial)
 
         use_scrcpy = os.path.exists(SCRCPY_SERVER_JAR)
@@ -470,7 +473,12 @@ class DeviceStreamHub:
                     self._proc = proc
                     codec = av.CodecContext.create("h264", "r")
                     try:
-                        codec.flags |= av.codec.context.Flags.LOW_DELAY
+                        low_delay_flag = (
+                            getattr(av.codec.context.Flags, "LOW_DELAY", None)
+                            or getattr(av.codec.context.Flags, "low_delay", None)
+                        )
+                        if low_delay_flag is not None:
+                            codec.flags |= low_delay_flag
                     except Exception:
                         pass
                     last_encode_ts = 0.0
@@ -570,8 +578,9 @@ class DeviceStreamHub:
                                 pending_switch_key = None
                                 pending_switch_hits = 0
                 except Exception as e:
-                    print(f"[SCRCPY VIDEO UYARI {self.serial}] {e}")
-                    time.sleep(0.5)
+                    if self._running:
+                        print(f"[SCRCPY VIDEO UYARI {self.serial}] {e}")
+                        time.sleep(0.5)
                 finally:
                     if sock is not None:
                         try:
