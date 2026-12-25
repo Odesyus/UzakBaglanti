@@ -1078,6 +1078,7 @@ def api_device_usb_audio(serial):
     - source=voice-call / voice-call-downlink: GSM / VoLTE arama sesi (rootlu / uid=0 test cihazları)
     """
     source = str(request.args.get("source") or "output").strip().lower()
+    raw_mode = str(request.args.get("raw") or "0").strip() == "1"
     if source not in ("output", "playback", "voice-call", "voice-call-downlink", "voice-call-uplink", "mic"):
         source = "output"
 
@@ -1132,28 +1133,33 @@ def api_device_usb_audio(serial):
                     return
                 try:
                     s = socket.create_connection(("127.0.0.1", local_port), timeout=1.5)
+                    try:
+                        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except Exception:
+                        pass
                     s.settimeout(2.5)
-                    first_chunk = s.recv(4096)
+                    first_chunk = s.recv(1024)
                     if first_chunk:
                         sock = s
-                        # v5.2 başında 4 byte codec ID (b'\x00raw') gönderir — WAV akışından temizle
+                        # v5.2 başında 4 byte codec ID (b'\x00raw') gönderir — PCM akışından temizle
                         if use_v5 and first_chunk.startswith(b"\x00raw"):
                             first_chunk = first_chunk[4:]
-                        yield _make_wav_header(sample_rate=48000, channels=2, bits_per_sample=16)
+                        if not raw_mode:
+                            yield _make_wav_header(sample_rate=48000, channels=2, bits_per_sample=16)
                         if first_chunk:
                             yield first_chunk
                         break
                     s.close()
-                    time.sleep(0.25)
+                    time.sleep(0.2)
                 except Exception:
-                    time.sleep(0.25)
+                    time.sleep(0.2)
 
             if sock is None:
                 return
 
             while True:
                 try:
-                    data = sock.recv(4096)
+                    data = sock.recv(1024)
                     if not data:
                         break
                     yield data
@@ -1184,7 +1190,7 @@ def api_device_usb_audio(serial):
 
     return Response(
         _usb_audio_gen(),
-        mimetype="audio/wav",
+        mimetype="application/octet-stream" if raw_mode else "audio/wav",
         headers={
             "Cache-Control": "no-store, no-cache",
             "X-Accel-Buffering": "no",

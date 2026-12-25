@@ -255,6 +255,10 @@
             <button class="btn btn-success" onclick="startUsbPhoneAudio('voice-call')" title="Rootlu (uid=0) test telefonlarında GSM / VoLTE arama sesini canlı dinle"><i class="fas fa-phone-volume"></i> GSM Çağrı (Root)</button>
           </div>
           <button class="btn btn-danger" style="width:100%;" onclick="stopLiveAudio()"><i class="fas fa-volume-xmark"></i> Sesi Kapat</button>
+          <div id="webAudioStatus" style="display:none; font-size:0.75rem; color:#34d399; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.35); border-radius:8px; padding:6px 10px; align-items:center; justify-content:space-between; gap:8px;">
+            <span id="webAudioStatusText"><i class="fas fa-wave-square"></i> Canlı Ses Aktif</span>
+            <input type="range" id="webAudioVol" min="0" max="1.5" step="0.05" value="1" oninput="setWebAudioVolume(this.value)" style="width:76px; accent-color:#10b981;" title="Ses Seviyesi" />
+          </div>
           <audio id="liveAudioPlayer" controls style="width:100%; height:34px; display:none;"></audio>
 
           <div style="border-top:1px solid rgba(255,255,255,0.08); margin:4px 0; padding-top:8px;">
@@ -448,6 +452,7 @@
       });
 
       // Eski cihazın USB ses akışı açıksa kapat
+      stopWebAudioPcm();
       const audio = document.getElementById('liveAudioPlayer');
       if (audio && audio.src && audio.src.includes('/usb-audio')) {
         audio.pause();
@@ -725,16 +730,125 @@
       }
     }
 
+    // Düşük gecikmeli (~150ms) Web Audio API ham PCM oynatıcı (Chrome <audio> 2-3sn buffer'ını ortadan kaldırır)
+    let _pcmAbort = null;
+    let _pcmCtx = null;
+    let _pcmGain = null;
+
+    function setWebAudioVolume(val) {
+      if (_pcmGain && _pcmCtx) {
+        _pcmGain.gain.setValueAtTime(parseFloat(val) || 1.0, _pcmCtx.currentTime);
+      }
+    }
+
+    function stopWebAudioPcm() {
+      if (_pcmAbort) {
+        try { _pcmAbort.abort(); } catch (_) {}
+        _pcmAbort = null;
+      }
+      if (_pcmCtx) {
+        try { _pcmCtx.close(); } catch (_) {}
+        _pcmCtx = null;
+        _pcmGain = null;
+      }
+      const st = document.getElementById('webAudioStatus');
+      if (st) st.style.display = 'none';
+    }
+
+    async function startWebAudioPcm(url, sampleRate, channels, label) {
+      stopWebAudioPcm();
+      const audioEl = document.getElementById('liveAudioPlayer');
+      if (audioEl) { audioEl.pause(); audioEl.src = ''; audioEl.style.display = 'none'; }
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        // Eski tarayıcı fallback
+        audioEl.style.display = 'block';
+        audioEl.src = url.replace('raw=1&', '');
+        audioEl.play().catch(() => {});
+        return;
+      }
+
+      const ctx = new AudioCtx({ sampleRate, latencyHint: 'interactive' });
+      const gain = ctx.createGain();
+      const volEl = document.getElementById('webAudioVol');
+      gain.gain.value = volEl ? (parseFloat(volEl.value) || 1.0) : 1.0;
+      gain.connect(ctx.destination);
+      _pcmCtx = ctx;
+      _pcmGain = gain;
+
+      const abort = new AbortController();
+      _pcmAbort = abort;
+
+      const st = document.getElementById('webAudioStatus');
+      const stTxt = document.getElementById('webAudioStatusText');
+      if (st && stTxt) {
+        stTxt.innerHTML = `<i class="fas fa-wave-square"></i> ${label} (~0.15s)`;
+        st.style.display = 'flex';
+      }
+
+      try {
+        if (ctx.state === 'suspended') await ctx.resume();
+        const resp = await fetch(url, { signal: abort.signal });
+        if (!resp.ok || !resp.body) throw new Error('Ses akışı açılamadı (HTTP ' + resp.status + ')');
+        toast(label + ' başlatıldı (düşük gecikme).');
+
+        const reader = resp.body.getReader();
+        const bytesPerFrame = channels * 2; // 16-bit PCM
+        let leftover = new Uint8Array(0);
+        let nextPlayTime = ctx.currentTime + 0.06;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || abort.signal.aborted) break;
+          if (!value || !value.length) continue;
+
+          // Kalan byte'larla birleştirip tam çerçeve hizalamasını koru
+          const merged = new Uint8Array(leftover.length + value.length);
+          merged.set(leftover, 0);
+          merged.set(value, leftover.length);
+          const usableBytes = merged.length - (merged.length % bytesPerFrame);
+          leftover = merged.slice(usableBytes);
+          if (usableBytes < bytesPerFrame) continue;
+
+          const frameCount = usableBytes / bytesPerFrame;
+          const pcm16 = new Int16Array(merged.buffer, merged.byteOffset, usableBytes / 2);
+          const audioBuf = ctx.createBuffer(channels, frameCount, sampleRate);
+          for (let ch = 0; ch < channels; ch++) {
+            const out = audioBuf.getChannelData(ch);
+            for (let i = 0; i < frameCount; i++) {
+              out[i] = pcm16[i * channels + ch] / 32768.0;
+            }
+          }
+
+          const now = ctx.currentTime;
+          // Gecikme 250ms üzerine çıkarsa veya geri kalırsa 60ms hedefe hizala
+          if (nextPlayTime < now + 0.015 || nextPlayTime > now + 0.25) {
+            nextPlayTime = now + 0.06;
+          }
+          const srcNode = ctx.createBufferSource();
+          srcNode.buffer = audioBuf;
+          srcNode.connect(gain);
+          srcNode.start(nextPlayTime);
+          nextPlayTime += audioBuf.duration;
+        }
+      } catch (e) {
+        if (e.name !== 'AbortError') {
+          toast('Ses akışı hatası: ' + e.message);
+          stopWebAudioPcm();
+        }
+      }
+    }
+
     function startUsbPhoneAudio(source = 'output') {
       if (!activeSerial) return toast('Önce soldan bir Android telefon seçin.');
-      const audio = document.getElementById('liveAudioPlayer');
-      audio.style.display = 'block';
-      audio.src = `/api/device/${encodeURIComponent(activeSerial)}/usb-audio?source=${encodeURIComponent(source)}&t=${Date.now()}`;
-      const lbl = source.startsWith('voice-call') ? 'GSM Çağrı sesi (VOICE_CALL)' : 'USB medya sesi (YouTube / Uygulama)';
-      audio.play().then(() => toast(lbl + ' başlatıldı.')).catch(e => toast('Ses başlatılamadı: ' + e.message));
+      const lbl = source.startsWith('voice-call') ? 'GSM Çağrı Sesi' : 'USB Medya Sesi';
+      const url = `/api/device/${encodeURIComponent(activeSerial)}/usb-audio?raw=1&source=${encodeURIComponent(source)}&t=${Date.now()}`;
+      startWebAudioPcm(url, 48000, 2, lbl);
     }
 
     function startLiveAudio() {
+      stopWebAudioPcm();
       const devId = document.getElementById('audioDeviceSelect').value;
       const audio = document.getElementById('liveAudioPlayer');
       audio.style.display = 'block';
@@ -743,6 +857,7 @@
     }
 
     function stopLiveAudio() {
+      stopWebAudioPcm();
       const audio = document.getElementById('liveAudioPlayer');
       audio.pause();
       audio.src = '';
