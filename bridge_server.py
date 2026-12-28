@@ -417,16 +417,17 @@ class DeviceStreamHub:
 
         is_wifi = ":" in str(self.serial)
 
-        use_scrcpy = os.path.exists(SCRCPY_SERVER_JAR)
+        stream_mode = "scrcpy" if os.path.exists(SCRCPY_SERVER_JAR) else "screenrecord"
         scrcpy_fails = 0
-        if use_scrcpy and not self._jar_pushed:
+        sr_fails = 0
+        if stream_mode == "scrcpy" and not self._jar_pushed:
             try:
                 rc_p, _, _ = _run_adb(["push", SCRCPY_SERVER_JAR, "/data/local/tmp/scrcpy-server.jar"], serial=self.serial, timeout=10)
                 if rc_p == 0:
                     _run_adb(["shell", "chmod 444 /data/local/tmp/scrcpy-server.jar"], serial=self.serial, timeout=4)
                     self._jar_pushed = True
             except Exception:
-                use_scrcpy = False
+                stream_mode = "screenrecord"
 
         while self._running:
             with self.cond:
@@ -447,7 +448,7 @@ class DeviceStreamHub:
             pending_switch_key = None
             pending_switch_hits = 0
 
-            if use_scrcpy:
+            if stream_mode == "scrcpy":
                 local_port = None
                 sock = None
                 try:
@@ -547,9 +548,9 @@ class DeviceStreamHub:
                         jpg = _capture_single_jpeg(self.serial)
                         if jpg:
                             self._publish(jpg)
-                        if scrcpy_fails >= 3:
-                            print(f"[SCRCPY FALLBACK {self.serial}] screencap yedek moduna gecildi.")
-                            use_scrcpy = False
+                        if scrcpy_fails >= 2:
+                            print(f"[SCRCPY FALLBACK {self.serial}] 30FPS native H.264 screenrecord moduna gecildi.")
+                            stream_mode = "screenrecord"
                         continue
 
                     scrcpy_fails = 0
@@ -644,6 +645,82 @@ class DeviceStreamHub:
                             _run_adb(["forward", "--remove", f"tcp:{local_port}"], serial=self.serial, timeout=4)
                         except Exception:
                             pass
+            elif stream_mode == "screenrecord":
+                # Samsung S22 vb. scrcpy stack-corruption veren cihazlar icin 30FPS donanim H.264 akisi
+                got_frame = False
+                try:
+                    sz = self._compute_stream_size()
+                    proc = subprocess.Popen(
+                        [
+                            _adb_bin(), "-s", str(self.serial), "exec-out",
+                            "screenrecord", "--output-format=h264",
+                            "--bit-rate", str(min(bit_rate, 3000000)),
+                            "--size", sz, "-"
+                        ],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        **_popen_kwargs(),
+                    )
+                    self._proc = proc
+                    codec = av.CodecContext.create("h264", "r")
+                    try:
+                        low_delay_flag = (
+                            getattr(av.codec.context.Flags, "LOW_DELAY", None)
+                            or getattr(av.codec.context.Flags, "low_delay", None)
+                        )
+                        if low_delay_flag is not None:
+                            codec.flags |= low_delay_flag
+                    except Exception:
+                        pass
+                    last_encode_ts = 0.0
+                    while self._running:
+                        with self.cond:
+                            if self.viewers <= 0:
+                                break
+                        chunk = proc.stdout.read1(16384) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
+                        if not chunk:
+                            break
+                        try:
+                            packets = codec.parse(chunk)
+                        except Exception:
+                            continue
+                        for pkt in packets:
+                            try:
+                                frames = codec.decode(pkt)
+                            except Exception:
+                                continue
+                            if not frames:
+                                continue
+                            now = time.monotonic()
+                            if (now - last_encode_ts) < min_frame_gap:
+                                continue
+                            last_encode_ts = now
+                            fr = frames[-1]
+                            self.last_frame_size = (fr.width, fr.height)
+                            try:
+                                img = fr.to_image()
+                            except Exception:
+                                try:
+                                    img = fr.reformat(format="rgb24").to_image()
+                                except Exception:
+                                    continue
+                            buf = io.BytesIO()
+                            img.save(buf, format="JPEG", quality=jpeg_quality, optimize=False)
+                            self._publish(buf.getvalue())
+                            got_frame = True
+                except Exception as e:
+                    if self._running:
+                        print(f"[SCREENRECORD H264 UYARI {self.serial}] {e}")
+                finally:
+                    self._stop_proc()
+                if got_frame:
+                    sr_fails = 0
+                else:
+                    sr_fails += 1
+                    if sr_fails >= 2:
+                        print(f"[SCREENRECORD FALLBACK {self.serial}] screencap moduna gecildi.")
+                        stream_mode = "screencap"
+                    time.sleep(0.3)
             else:
                 jpg = _capture_single_jpeg(self.serial)
                 if jpg:
