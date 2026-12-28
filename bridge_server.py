@@ -543,7 +543,11 @@ class DeviceStreamHub:
                                     break
                                 continue
 
-                        for pkt in codec.parse(chunk):
+                        try:
+                            packets = codec.parse(chunk)
+                        except Exception:
+                            continue
+                        for pkt in packets:
                             try:
                                 frames = codec.decode(pkt)
                             except Exception:
@@ -556,7 +560,24 @@ class DeviceStreamHub:
                             last_encode_ts = now
                             fr = frames[-1]
                             self.last_frame_size = (fr.width, fr.height)
-                            img = fr.to_image()
+                            try:
+                                img = fr.to_image()
+                            except Exception:
+                                try:
+                                    # Xiaomi / Nothing gibi cihazlarda HDR / renk araligi (swscale Operation not supported) duzeltmesi
+                                    from av.video.reformatter import Colorspace, ColorRange
+                                    img = fr.reformat(
+                                        format="rgb24",
+                                        src_colorspace=Colorspace.ITU709,
+                                        dst_colorspace=Colorspace.ITU709,
+                                        src_color_range=ColorRange.MPEG,
+                                        dst_color_range=ColorRange.JPEG,
+                                    ).to_image()
+                                except Exception:
+                                    try:
+                                        img = fr.reformat(format="rgb24").to_image()
+                                    except Exception:
+                                        continue
                             buf = io.BytesIO()
                             img.save(buf, format="JPEG", quality=jpeg_quality, optimize=False)
                             self._publish(buf.getvalue())
@@ -579,7 +600,9 @@ class DeviceStreamHub:
                                 pending_switch_hits = 0
                 except Exception as e:
                     if self._running:
-                        print(f"[SCRCPY VIDEO UYARI {self.serial}] {e}")
+                        import traceback as _tb
+                        ln = _tb.extract_tb(e.__traceback__)[-1].lineno if e.__traceback__ else 0
+                        print(f"[SCRCPY VIDEO UYARI {self.serial} L{ln}] {e}")
                         time.sleep(0.5)
                 finally:
                     if sock is not None:
