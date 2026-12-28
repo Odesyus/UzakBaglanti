@@ -418,6 +418,7 @@ class DeviceStreamHub:
         is_wifi = ":" in str(self.serial)
 
         use_scrcpy = os.path.exists(SCRCPY_SERVER_JAR)
+        scrcpy_fails = 0
         if use_scrcpy and not self._jar_pushed:
             try:
                 rc_p, _, _ = _run_adb(["push", SCRCPY_SERVER_JAR, "/data/local/tmp/scrcpy-server.jar"], serial=self.serial, timeout=10)
@@ -458,16 +459,23 @@ class DeviceStreamHub:
                     scid = f"{random.randint(1, 0x7FFFFFFF):08x}"
                     _run_adb(["forward", f"tcp:{local_port}", f"localabstract:scrcpy_{scid}"], serial=self.serial, timeout=6)
 
+                    # Ilk deneme donanim encoder, 2. deneme yazilimsal H.264 encoder (Samsung S22 vb. uyumluluk)
+                    enc_opt = ""
+                    eff_max_size = max_size
+                    if scrcpy_fails == 1:
+                        enc_opt = " video_encoder=c2.android.avc.encoder"
+                        eff_max_size = min(max_size, 720)
+
                     proc = subprocess.Popen(
                         [
                             _adb_bin(), "-s", str(self.serial), "shell",
                             f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server {SCRCPY_VERSION} "
                             f"scid={scid} tunnel_forward=true video=true audio=false control=true clipboard_autosync=false "
-                            f"video_codec=h264 max_size={max_size} max_fps={max_fps} video_bit_rate={bit_rate} "
+                            f"video_codec=h264 max_size={eff_max_size} max_fps={max_fps} video_bit_rate={bit_rate}{enc_opt} "
                             f"send_device_meta=false send_frame_meta=false send_codec_meta=false send_dummy_byte=false cleanup=false"
                         ],
                         stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
                         **_popen_kwargs(),
                     )
                     self._proc = proc
@@ -523,8 +531,28 @@ class DeviceStreamHub:
                             time.sleep(0.2)
 
                     if sock is None:
+                        scrcpy_fails += 1
+                        err_hint = ""
+                        try:
+                            if proc.stderr and proc.poll() is not None:
+                                err_hint = proc.stderr.read().decode("utf-8", errors="ignore").strip()[-220:]
+                        except Exception:
+                            pass
+                        print(f"[SCRCPY BAGLANTI UYARI {self.serial}] deneme={scrcpy_fails} {err_hint}")
+                        # Ekran uykudaysa uyandir + anlik 1 kare yayinla ki ekran bos kalmasin
+                        try:
+                            _get_shell(self.serial).send("input keyevent KEYCODE_WAKEUP")
+                        except Exception:
+                            pass
+                        jpg = _capture_single_jpeg(self.serial)
+                        if jpg:
+                            self._publish(jpg)
+                        if scrcpy_fails >= 3:
+                            print(f"[SCRCPY FALLBACK {self.serial}] screencap yedek moduna gecildi.")
+                            use_scrcpy = False
                         continue
 
+                    scrcpy_fails = 0
                     pending = first_data
                     while self._running:
                         with self.cond:
