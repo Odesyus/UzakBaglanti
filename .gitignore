@@ -7,3 +7,4 @@ __pycache__/
 
 # Kurulum.bat ile otomatik indirilen ikili araclar (ADB & scrcpy-server)
 tools/
+device_notes.json

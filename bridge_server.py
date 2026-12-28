@@ -8,6 +8,7 @@ Phone Bridge — Yüksek Hızlı Uzaktan Android Cihaz & Canlı Ses Sunucusu (Po
 """
 
 import io
+import json
 import os
 import random
 import re
@@ -38,6 +39,44 @@ _HUBS = {}
 _HUBS_LOCK = threading.Lock()
 _SHELLS = {}
 _SHELLS_LOCK = threading.Lock()
+_NOTES_LOCK = threading.Lock()
+DEVICE_NOTES_FILE = os.path.join(BASE_DIR, "device_notes.json")
+
+
+def _load_device_notes() -> dict:
+    with _NOTES_LOCK:
+        if not os.path.exists(DEVICE_NOTES_FILE):
+            return {}
+        try:
+            with open(DEVICE_NOTES_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+
+def _save_device_note(serial: str, note: str) -> dict:
+    key = str(serial or "").strip()
+    val = str(note or "").strip()[:160]
+    with _NOTES_LOCK:
+        data = {}
+        if os.path.exists(DEVICE_NOTES_FILE):
+            try:
+                with open(DEVICE_NOTES_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        data = loaded
+            except Exception:
+                data = {}
+        if val:
+            data[key] = val
+        else:
+            data.pop(key, None)
+        tmp = f"{DEVICE_NOTES_FILE}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, DEVICE_NOTES_FILE)
+        return data
 
 
 @app.after_request
@@ -790,6 +829,8 @@ def list_adb_devices():
                 meta[k] = v
         raw_rows.append((serial, state, meta))
 
+    notes_map = _load_device_notes()
+
     def _enrich(row):
         serial, state, meta = row
         dev = {
@@ -803,6 +844,7 @@ def list_adb_devices():
             "battery": None,
             "width": 1080,
             "height": 2400,
+            "note": notes_map.get(serial, ""),
         }
         if state == "device":
             try:
@@ -876,6 +918,19 @@ def api_restart():
 @app.route("/api/devices", methods=["GET"])
 def api_devices():
     return jsonify(list_adb_devices())
+
+
+@app.route("/api/device/<serial>/note", methods=["POST"])
+def api_device_note(serial):
+    d = request.get_json(silent=True) or {}
+    note = str(d.get("note") or "").strip()[:160]
+    _save_device_note(serial, note)
+    return jsonify({
+        "success": True,
+        "serial": serial,
+        "note": note,
+        "message": "Cihaz açıklaması kaydedildi." if note else "Cihaz açıklaması temizlendi.",
+    })
 
 
 @app.route("/api/adb/reauth", methods=["POST"])

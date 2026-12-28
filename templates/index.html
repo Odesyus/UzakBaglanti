@@ -299,6 +299,23 @@
 
   <div id="toast"></div>
 
+  <!-- Cihaz Açıklama Düzenleme Modalı -->
+  <div id="noteModalBackdrop" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.72); backdrop-filter:blur(4px); z-index:9998; align-items:center; justify-content:center;" onclick="if(event.target===this) closeNoteModal()">
+    <div style="width:min(420px, 92vw); background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:14px; padding:18px; box-shadow:0 24px 60px rgba(0,0,0,0.7);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:0.92rem; color:#f8fafc;"><i class="fas fa-tag" style="color:#38bdf8; margin-right:6px;"></i>Cihaz Açıklaması</strong>
+        <button class="btn" style="padding:3px 8px;" onclick="closeNoteModal()"><i class="fas fa-times"></i></button>
+      </div>
+      <div id="noteModalDeviceName" style="font-size:0.78rem; color:#94a3b8; margin-bottom:10px;"></div>
+      <input type="text" id="noteModalInput" class="pb-input" maxlength="160" placeholder="Örn: 5012634456 • VoLTE / RBT Testi (Tugay)" onkeydown="if(event.key==='Enter') saveDeviceNote(); if(event.key==='Escape') closeNoteModal();" />
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+        <button class="btn btn-danger" onclick="clearDeviceNote()"><i class="fas fa-trash"></i> Temizle</button>
+        <button class="btn" onclick="closeNoteModal()">İptal</button>
+        <button class="btn btn-primary" onclick="saveDeviceNote()"><i class="fas fa-check"></i> Kaydet</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let activeSerial = null;
     let pointerDownPos = null;
@@ -307,6 +324,12 @@
     let lastWheelAt = 0;
     let kbBuffer = '';
     let kbTimer = null;
+    let deviceMetaMap = {};
+    let editingNoteSerial = null;
+
+    function escHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
 
     async function safeJson(resp) {
       const txt = await resp.text();
@@ -344,6 +367,7 @@
           </div>`;
           return;
         }
+        deviceMetaMap = {};
         box.innerHTML = list.map(d => {
           const isAuth = d.state === 'device';
           const isWifi = d.connection_type === 'wifi';
@@ -358,17 +382,26 @@
                     ? `<span style="color:#f59e0b;">● Telefonda İzin Onayı Bekliyor</span>`
                     : `<span style="color:#f59e0b;">● ${d.state} (Bağlantı Bekliyor)</span>`));
           const titleStr = (d.manufacturer + ' ' + d.model).trim();
+          const noteStr = (d.note || '').trim();
+          deviceMetaMap[d.serial] = { title: titleStr, note: noteStr };
+          const noteHtml = noteStr
+            ? `<div style="font-size:0.75rem; color:#fde68a; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.28); border-radius:7px; padding:3px 8px; margin-top:5px; line-height:1.35; word-break:break-word;"><i class="fas fa-tag" style="color:#fbbf24; margin-right:5px; font-size:0.68rem;"></i>${escHtml(noteStr)}</div>`
+            : '';
           const wifiActionBtn = isAuth
             ? (isWifi
                 ? `<button class="btn btn-danger" style="width:100%; margin-top:7px; padding:4px 8px; font-size:0.73rem;" onclick="event.stopPropagation(); disconnectWifi('${d.serial}')"><i class="fas fa-unlink"></i> Wi-Fi Bağlantısını Kes</button>`
                 : `<button class="btn" style="width:100%; margin-top:7px; padding:4px 8px; font-size:0.73rem; border-color:rgba(16,185,129,0.4); color:#6ee7b7;" onclick="event.stopPropagation(); switchToWifi('${d.serial}', this)"><i class="fas fa-wifi"></i> Wi-Fi'a Geçir (Kablosuz)</button>`)
             : `<button class="btn" style="width:100%; margin-top:7px; padding:4px 8px; font-size:0.73rem; border-color:rgba(245,158,11,0.45); color:#fbbf24;" onclick="event.stopPropagation(); requestUsbAuth('${d.serial}', this)"><i class="fas fa-key"></i> İzin İste / ADB Yenile</button>`;
           return `
-            <div class="dev-item ${activeSerial === d.serial ? 'active' : ''}" data-serial="${d.serial}" onclick="${isAuth ? `selectDevice('${d.serial}', '${titleStr}')` : `requestUsbAuth('${d.serial}')`}">
+            <div class="dev-item ${activeSerial === d.serial ? 'active' : ''}" data-serial="${d.serial}" onclick="${isAuth ? `selectDevice('${d.serial}', '${escHtml(titleStr).replace(/'/g, "\\'")}')` : `requestUsbAuth('${d.serial}')`}">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-weight:700; font-size:0.85rem; color:#f8fafc;">
-                <span><i class="fas fa-mobile-alt" style="color:#38bdf8; margin-right:5px;"></i>${titleStr}</span>
-                ${connBadge}
+                <span><i class="fas fa-mobile-alt" style="color:#38bdf8; margin-right:5px;"></i>${escHtml(titleStr)}</span>
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <button class="btn" style="padding:2px 6px; font-size:0.68rem; border-radius:6px;" title="Açıklama / Hat Bilgisi Düzenle" onclick="event.stopPropagation(); openNoteModal('${d.serial}')"><i class="fas fa-pen"></i></button>
+                  ${connBadge}
+                </div>
               </div>
+              ${noteHtml}
               <div style="font-size:0.73rem; color:#94a3b8; margin-top:4px; display:flex; justify-content:space-between; align-items:center;">
                 <span>${statusTxt}</span>
                 <span style="font-family:Consolas,monospace;">Android ${d.android_version || '-'}${d.battery !== null ? ` • %${d.battery}` : ''}</span>
@@ -377,6 +410,9 @@
             </div>
           `;
         }).join('');
+        if (activeSerial && deviceMetaMap[activeSerial]) {
+          renderActiveTitle(activeSerial, deviceMetaMap[activeSerial].title);
+        }
 
         // Tek hazır cihaz varsa otomatik seç
         const ready = list.filter(d => d.state === 'device');
@@ -465,6 +501,47 @@
       localStorage.setItem('pb_screen_vh', String(vh));
     }
 
+    function openNoteModal(serial) {
+      editingNoteSerial = serial;
+      const meta = deviceMetaMap[serial] || { title: serial, note: '' };
+      document.getElementById('noteModalDeviceName').textContent = `${meta.title} (${serial})`;
+      const inp = document.getElementById('noteModalInput');
+      inp.value = meta.note || '';
+      document.getElementById('noteModalBackdrop').style.display = 'flex';
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    }
+
+    function closeNoteModal() {
+      editingNoteSerial = null;
+      document.getElementById('noteModalBackdrop').style.display = 'none';
+    }
+
+    async function saveDeviceNote(customVal = null) {
+      if (!editingNoteSerial) return;
+      const note = customVal !== null ? customVal : (document.getElementById('noteModalInput').value || '').trim();
+      const serial = editingNoteSerial;
+      const res = await safeJson(await fetch(`/api/device/${encodeURIComponent(serial)}/note`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note })
+      }));
+      closeNoteModal();
+      toast(res.message || res.error || 'Kaydedildi.');
+      await loadDevices();
+    }
+
+    function clearDeviceNote() {
+      saveDeviceNote('');
+    }
+
+    function renderActiveTitle(serial, title) {
+      const note = (deviceMetaMap[serial] && deviceMetaMap[serial].note) ? deviceMetaMap[serial].note : '';
+      const noteBadge = note
+        ? ` <span style="font-size:0.74rem; font-weight:600; color:#fde68a; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.35); border-radius:99px; padding:2px 9px; margin-left:6px;"><i class="fas fa-tag" style="color:#fbbf24; margin-right:4px; font-size:0.66rem;"></i>${escHtml(note)}</span>`
+        : '';
+      document.getElementById('activeDeviceTitle').innerHTML = `<i class="fas fa-display" style="color:#38bdf8; margin-right:6px;"></i>${escHtml(title)} <small style="color:#64748b; font-weight:400;">(${escHtml(serial)})</small>${noteBadge}`;
+    }
+
     function selectDevice(serial, title) {
       if (activeSerial === serial) return;
       activeSerial = serial;
@@ -483,7 +560,7 @@
         audio.style.display = 'none';
       }
 
-      document.getElementById('activeDeviceTitle').innerHTML = `<i class="fas fa-display" style="color:#38bdf8; margin-right:6px;"></i>${title} <small style="color:#64748b; font-weight:400;">(${serial})</small>`;
+      renderActiveTitle(serial, title);
       document.getElementById('btnScreenshot').disabled = false;
       document.getElementById('screenPlaceholder').style.display = 'none';
 
