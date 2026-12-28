@@ -677,7 +677,7 @@ def list_adb_devices():
         if len(parts) < 2:
             continue
         serial = parts[0]
-        state = parts[1]
+        state = "no_permissions" if (parts[1] == "no" and len(parts) > 2 and parts[2].startswith("perm")) else parts[1]
         meta = {}
         for p in parts[2:]:
             if ":" in p:
@@ -771,6 +771,29 @@ def api_restart():
 @app.route("/api/devices", methods=["GET"])
 def api_devices():
     return jsonify(list_adb_devices())
+
+
+@app.route("/api/adb/reauth", methods=["POST"])
+def api_adb_reauth():
+    """
+    unauthorized / offline / no_permissions cihazlarda telefon ekranına
+    USB Hata Ayıklama izin penceresini yeniden göndermek için ADB bağlantısını yeniler.
+    """
+    d = request.get_json(silent=True) or {}
+    serial = str(d.get("serial") or "").strip()
+    try:
+        if serial:
+            _run_adb(["reconnect", "offline"], serial=serial, timeout=5)
+        _run_adb(["kill-server"], timeout=6)
+        time.sleep(0.4)
+        _run_adb(["start-server"], timeout=10)
+        time.sleep(0.8)
+        return jsonify({
+            "success": True,
+            "message": "ADB yenilendi — telefon ekranında USB Hata Ayıklama izin penceresi açıldıysa onaylayın.",
+        })
+    except Exception as e:
+        return jsonify({"success": False, "error": f"ADB yenileme hatası: {e}"}), 500
 
 
 def _get_device_wifi_ip(serial):
