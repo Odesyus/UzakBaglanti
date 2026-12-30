@@ -1072,6 +1072,52 @@ def api_device_screenshot(serial):
     )
 
 
+@app.route("/api/device/<serial>/extract-text", methods=["GET"])
+def api_device_extract_text(serial):
+    """
+    OCR gerektirmeden Android UI hiyerarsisinden (uiautomator dump) ekrandaki
+    tum metinleri birebir (%100 dogru karakterlerle) ceker.
+    """
+    import xml.etree.ElementTree as ET
+
+    rc, xml_out, err = _run_adb(
+        ["shell", "uiautomator dump /data/local/tmp/pb_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/pb_ui.xml"],
+        serial=serial,
+        timeout=12,
+    )
+    xml_str = (xml_out or "").strip()
+    xml_start = xml_str.find("<hierarchy")
+    if xml_start < 0:
+        return jsonify({
+            "success": False,
+            "error": err or "Ekrandaki metin ağacı alınamadı (ekran kilitli veya korumalı uygulama olabilir).",
+        }), 500
+
+    try:
+        root = ET.fromstring(xml_str[xml_start:])
+    except Exception as e:
+        return jsonify({"success": False, "error": f"UI XML ayrıştırılamadı: {e}"}), 500
+
+    items = []
+    seen = set()
+    for node in root.iter("node"):
+        txt = (node.attrib.get("text") or "").strip()
+        desc = (node.attrib.get("content-desc") or "").strip()
+        val = txt or desc
+        if not val or len(val) > 500:
+            continue
+        if val not in seen:
+            seen.add(val)
+            items.append(val)
+
+    return jsonify({
+        "success": True,
+        "count": len(items),
+        "items": items,
+        "full_text": "\n".join(items),
+    })
+
+
 @app.route("/api/device/<serial>/action", methods=["POST"])
 def api_device_action(serial):
     d = request.get_json(silent=True) or {}

@@ -213,6 +213,7 @@
           <button class="btn" onclick="setScreenZoom(72)" title="Orta Boyut" style="padding:4px 8px; font-size:0.74rem;">M</button>
           <button class="btn" onclick="setScreenZoom(82)" title="Büyük Boyut" style="padding:4px 8px; font-size:0.74rem;">L</button>
           <button class="btn" onclick="setScreenZoom(94)" title="Çok Büyük Boyut" style="padding:4px 8px; font-size:0.74rem;">XL</button>
+          <button class="btn" id="btnExtractText" onclick="extractScreenText()" disabled title="Ekrandaki tüm yazıları OCR gerekmeden birebir çek"><i class="fas fa-file-lines"></i> Yazı Çek</button>
           <button class="btn" id="btnScreenshot" onclick="downloadScreenshot()" disabled><i class="fas fa-camera"></i> PNG İndir</button>
         </div>
       </div>
@@ -298,6 +299,25 @@
   </main>
 
   <div id="toast"></div>
+
+  <!-- Ekrandan Çekilen Yazılar Modalı -->
+  <div id="textModalBackdrop" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.75); backdrop-filter:blur(4px); z-index:9998; align-items:center; justify-content:center;" onclick="if(event.target===this) closeTextModal()">
+    <div style="width:min(560px, 94vw); max-height:82vh; display:flex; flex-direction:column; background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:14px; padding:16px; box-shadow:0 24px 60px rgba(0,0,0,0.75);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:0.92rem; color:#f8fafc;"><i class="fas fa-file-lines" style="color:#38bdf8; margin-right:6px;"></i>Ekrandaki Yazılar <span id="textModalCount" style="color:#94a3b8; font-weight:400; font-size:0.78rem;"></span></strong>
+        <button class="btn" style="padding:3px 8px;" onclick="closeTextModal()"><i class="fas fa-times"></i></button>
+      </div>
+      <input type="search" id="textModalFilter" class="pb-input" placeholder="Metin ara (ör. IMEI, numara, kod)..." oninput="renderExtractedTexts()" style="margin-bottom:10px; font-size:0.8rem;" />
+      <div id="textModalList" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding-right:2px; min-height:140px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:8px;">
+        <button class="btn" onclick="extractScreenText()"><i class="fas fa-sync-alt"></i> Yeniden Oku</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary" onclick="copyAllExtractedText()"><i class="fas fa-copy"></i> Tümünü Kopyala</button>
+          <button class="btn" onclick="closeTextModal()">Kapat</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Cihaz Açıklama Düzenleme Modalı -->
   <div id="noteModalBackdrop" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.72); backdrop-filter:blur(4px); z-index:9998; align-items:center; justify-content:center;" onclick="if(event.target===this) closeNoteModal()">
@@ -562,6 +582,8 @@
 
       renderActiveTitle(serial, title);
       document.getElementById('btnScreenshot').disabled = false;
+      const btnTxt = document.getElementById('btnExtractText');
+      if (btnTxt) btnTxt.disabled = false;
       document.getElementById('screenPlaceholder').style.display = 'none';
 
       // Önceki MJPEG bağlantısını temizce kes (Chrome 6-bağlantı limitine takılmaması için)
@@ -813,6 +835,72 @@
     function downloadScreenshot() {
       if (!activeSerial) return;
       window.open(`/api/device/${encodeURIComponent(activeSerial)}/screenshot`, '_blank');
+    }
+
+    let _extractedItems = [];
+
+    function closeTextModal() {
+      document.getElementById('textModalBackdrop').style.display = 'none';
+    }
+
+    function copyTextValue(val) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(() => toast('Kopyalandı: ' + val.slice(0, 40))).catch(() => fallbackCopyText(val));
+      } else {
+        fallbackCopyText(val);
+      }
+    }
+
+    function fallbackCopyText(val) {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('Kopyalandı.'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+
+    function copyAllExtractedText() {
+      if (!_extractedItems.length) return;
+      copyTextValue(_extractedItems.join('\n'));
+    }
+
+    function renderExtractedTexts() {
+      const q = (document.getElementById('textModalFilter').value || '').trim().toLowerCase();
+      const box = document.getElementById('textModalList');
+      const filtered = q ? _extractedItems.filter(t => t.toLowerCase().includes(q)) : _extractedItems;
+      if (!filtered.length) {
+        box.innerHTML = '<div style="text-align:center; color:#64748b; padding:24px; font-size:0.82rem;">Eşleşen metin bulunamadı.</div>';
+        return;
+      }
+      box.innerHTML = filtered.map((txt, idx) => `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);">
+          <span style="font-size:0.8rem; color:#e2e8f0; word-break:break-word; font-family:Consolas,monospace;">${escHtml(txt)}</span>
+          <button class="btn" style="padding:3px 8px; font-size:0.72rem; flex-shrink:0;" onclick="copyTextValue(_extractedItems[${_extractedItems.indexOf(txt)}])"><i class="fas fa-copy"></i></button>
+        </div>
+      `).join('');
+    }
+
+    async function extractScreenText() {
+      if (!activeSerial) return toast('Önce bir telefon seçin.');
+      document.getElementById('textModalBackdrop').style.display = 'flex';
+      document.getElementById('textModalFilter').value = '';
+      document.getElementById('textModalCount').textContent = '';
+      document.getElementById('textModalList').innerHTML = '<div style="text-align:center; color:#94a3b8; padding:28px; font-size:0.82rem;"><i class="fas fa-spinner fa-spin"></i> Ekrandaki yazılar okunuyor...</div>';
+      try {
+        const res = await safeJson(await fetch(`/api/device/${encodeURIComponent(activeSerial)}/extract-text`));
+        if (!res || !res.success) {
+          document.getElementById('textModalList').innerHTML = `<div style="color:#f87171; padding:16px; font-size:0.82rem;">${escHtml(res.error || 'Okunamadı.')}</div>`;
+          return;
+        }
+        _extractedItems = res.items || [];
+        document.getElementById('textModalCount').textContent = `(${_extractedItems.length} satır)`;
+        renderExtractedTexts();
+      } catch (e) {
+        document.getElementById('textModalList').innerHTML = `<div style="color:#f87171; padding:16px; font-size:0.82rem;">Hata: ${escHtml(e.message)}</div>`;
+      }
     }
 
     async function loadAudioDevices() {
