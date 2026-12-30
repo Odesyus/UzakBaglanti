@@ -1242,11 +1242,28 @@ def api_device_telecom(serial):
 
         if cmd_type == "airplane_on":
             sh.send("cmd connectivity airplane-mode enable")
-            return jsonify({"success": True, "message": "Uçak modu açıldı."})
+            return jsonify({"success": True, "airplane": True, "message": "Uçak modu açıldı."})
 
         if cmd_type == "airplane_off":
             sh.send("cmd connectivity airplane-mode disable")
-            return jsonify({"success": True, "message": "Uçak modu kapatıldı."})
+            return jsonify({"success": True, "airplane": False, "message": "Uçak modu kapatıldı."})
+
+        if cmd_type == "airplane_toggle":
+            _, cur_out, _ = _run_adb(["shell", "settings", "get", "global", "airplane_mode_on"], serial=serial, timeout=4)
+            is_on = str(cur_out or "0").strip() == "1"
+            if is_on:
+                sh.send("cmd connectivity airplane-mode disable")
+                return jsonify({"success": True, "airplane": False, "message": "Uçak modu kapatıldı."})
+            sh.send("cmd connectivity airplane-mode enable")
+            return jsonify({"success": True, "airplane": True, "message": "Uçak modu açıldı."})
+
+        if cmd_type == "airplane_cycle":
+            def _cycle():
+                sh.send("cmd connectivity airplane-mode enable")
+                time.sleep(3.0)
+                sh.send("cmd connectivity airplane-mode disable")
+            threading.Thread(target=_cycle, daemon=True).start()
+            return jsonify({"success": True, "message": "Uçak modu açıldı — 3 sn sonra otomatik kapatılacak (şebeke yenileniyor)..."})
 
         if cmd_type == "wake":
             sh.send("input keyevent KEYCODE_WAKEUP")

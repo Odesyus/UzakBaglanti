@@ -286,8 +286,8 @@
           <div class="grid-2">
             <button class="btn" onclick="sendTelecom('dial_4636')"><i class="fas fa-signal"></i> *#*#4636#*#*</button>
             <button class="btn" onclick="sendTelecom('dial_06')"><i class="fas fa-barcode"></i> *#06# (IMEI)</button>
-            <button class="btn" onclick="sendTelecom('airplane_on')"><i class="fas fa-plane"></i> Uçak Aç</button>
-            <button class="btn" onclick="sendTelecom('airplane_off')"><i class="fas fa-plane-slash"></i> Uçak Kapat</button>
+            <button class="btn" onclick="sendTelecom('airplane_toggle')" title="Uçak modunu mevcut duruma göre aç veya kapat"><i class="fas fa-plane"></i> Uçak Modu</button>
+            <button class="btn" onclick="sendTelecom('airplane_cycle')" title="Uçak modunu açıp 3 saniye sonra otomatik kapatarak şebekeyi yeniler"><i class="fas fa-arrows-rotate"></i> Şebeke Yenile</button>
           </div>
           <div style="display:flex; gap:6px; margin-top:4px;">
             <input type="text" id="typeTextInput" class="pb-input" placeholder="Metin yapıştır / gönder (veya ekrana tıklayıp direkt yazın)" onkeydown="if(event.key==='Enter') sendText()" />
